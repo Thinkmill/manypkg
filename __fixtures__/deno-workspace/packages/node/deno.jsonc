@@ -1,0 +1,1 @@
+{"name":"settings-only","version":"1.0.0","tasks":{"build":"deno task check"}}

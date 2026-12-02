@@ -37,6 +37,9 @@ export interface PackageJSON {
  * relative to the root of the current monorepo.
  */
 export interface Package {
+  /** Absolute path to the manifest. When omitted, the manifest is package.json in dir. */
+  manifestPath?: string;
+
   /**
    * The pre-loaded package json structure.
    */
