@@ -2,6 +2,7 @@ import path from "node:path";
 import * as logger from "./logger.ts";
 import {
   getPackages,
+  PackageJsonMissingNameError,
   type Packages,
   type Package,
 } from "@manypkg/get-packages";
@@ -140,11 +141,29 @@ async function execCmd(args: string[]) {
     ...rootPackage?.packageJson.manypkg,
   };
 
-  let packagesByName = new Map<string, Package>(
-    packages.map((x) => [x.packageJson.name, x])
-  );
-  if (rootPackage) {
-    packagesByName.set(rootPackage.packageJson.name, rootPackage);
+  let packagesByName = new Map<string, Package>();
+  let duplicateNames = new Map<string, Set<string>>();
+  for (let pkg of rootPackage ? [...packages, rootPackage] : packages) {
+    let name = pkg.packageJson.name;
+    let previous = packagesByName.get(name);
+    // A tool may return the root as both a package and the rootPackage.
+    if (previous && previous.dir !== pkg.dir) {
+      let dirs = duplicateNames.get(name) ?? new Set([previous.relativeDir]);
+      dirs.add(pkg.relativeDir);
+      duplicateNames.set(name, dirs);
+    }
+    packagesByName.set(name, pkg);
+  }
+  if (duplicateNames.size) {
+    for (let [name, dirs] of duplicateNames) {
+      let manifests = [...dirs]
+        .sort()
+        .map((dir) => path.join(dir, "package.json"));
+      logger.error(
+        `Duplicate package name ${JSON.stringify(name)} in:\n${manifests.join("\n")}`
+      );
+    }
+    throw new ExitError(1);
   }
   let { hasErrored, requiresInstall } = runChecks(
     packagesByName,
@@ -173,7 +192,9 @@ async function execCmd(args: string[]) {
   if (err instanceof ExitError) {
     process.exit(err.code);
   } else {
-    logger.error(err);
+    logger.error(
+      err instanceof PackageJsonMissingNameError ? err.message : err
+    );
     process.exit(1);
   }
 });
