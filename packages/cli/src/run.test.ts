@@ -45,6 +45,62 @@ describe("Run command", () => {
   );
 });
 
+describe("Workspace names", () => {
+  it.each(["check", "fix"])(
+    "reports all conflicting manifests on %s",
+    async (command) => {
+      const root = f.copy("basic-npm");
+      const rootManifest = fs.readFileSync(
+        path.join(root, "package.json"),
+        "utf8"
+      );
+      const name = JSON.parse(rootManifest).name;
+      const contents = JSON.stringify({ name, version: "1.0.0" });
+      const manifests = ["package-one", "copy"].map((dir) =>
+        path.join("packages", dir, "package.json")
+      );
+      for (const manifest of manifests) {
+        fs.mkdirSync(path.join(root, path.dirname(manifest)), {
+          recursive: true,
+        });
+        fs.writeFileSync(path.join(root, manifest), contents);
+      }
+      const { exitCode, stderr } = await executeBin(root, command);
+      expect(exitCode).toBe(1);
+      expect(stripAnsi(stderr)).toContain(`Duplicate package name "${name}"`);
+      for (const manifest of ["package.json", ...manifests]) {
+        expect(stripAnsi(stderr).split(/\r?\n/)).toContain(
+          `☔️ error ${manifest}`
+        );
+      }
+      for (const manifest of manifests) {
+        expect(fs.readFileSync(path.join(root, manifest), "utf8")).toBe(
+          contents
+        );
+      }
+      expect(fs.readFileSync(path.join(root, "package.json"), "utf8")).toBe(
+        rootManifest
+      );
+    }
+  );
+
+  it("does not count a standalone package twice", async () => {
+    const { exitCode } = await executeBin(f.copy("single-pkg"), "check");
+    expect(exitCode).toBe(0);
+  });
+
+  it("reports a missing name without an internal stack trace", async () => {
+    const root = f.copy("basic-pnpm");
+    const manifest = path.join("packages", "package-one", "package.json");
+    fs.writeFileSync(path.join(root, manifest), "{}");
+    const { exitCode, stderr } = await executeBin(root, "check");
+    expect(exitCode).toBe(1);
+    expect(stripAnsi(stripNodeWarnings(stderr)).trim()).toBe(
+      `☔️ error The following package.jsons are missing the "name" field:\n☔️ error ${manifest}`
+    );
+  });
+});
+
 describe("Fix command", () => {
   it.each([
     ["package-one", "fix", "lf", 0],
