@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixturez from "fixturez";
 import path from "node:path";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { DenoTool } from "@manypkg/tools";
 import { DEFAULT_TOOLS } from "@manypkg/find-root";
 import { getPackages, getPackagesSync } from "./index.ts";
@@ -63,13 +63,80 @@ let runTests = (getPackages: GetPackages) => {
     );
   });
 
-  it("rejects missing literal members and paths outside the Deno workspace", async () => {
+  it("accepts npm workspace objects and skips absent member directories", async () => {
     const dir = f.copy("deno-workspace");
-    for (const member of ["missing", "../outside", "."]) {
-      writeFileSync(
-        path.join(dir, "deno.json"),
-        JSON.stringify({ workspace: [member] })
-      );
+    writeFileSync(
+      path.join(dir, "deno.json"),
+      JSON.stringify({ workspace: ["missing"] })
+    );
+    writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ workspaces: { packages: ["npm/*", "absent"] } })
+    );
+    const result = await getPackages(dir, { tools: [DenoTool] });
+    expect(result.packages.map((pkg) => pkg.packageJson.name)).toEqual([
+      "extra",
+    ]);
+  });
+
+  it("uses Deno glob syntax for member paths", async () => {
+    const dir = f.copy("deno-workspace");
+    renameSync(
+      path.join(dir, "packages/jsr"),
+      path.join(dir, "packages/{jsr,node}")
+    );
+    renameSync(
+      path.join(dir, "packages/node"),
+      path.join(dir, "packages/[id]node")
+    );
+    writeFileSync(path.join(dir, "package.json"), "{}");
+    writeFileSync(
+      path.join(dir, "deno.json"),
+      JSON.stringify({
+        workspace: ["packages/{jsr,node}", "packages/[id]N*", "packages/[e]*"],
+      })
+    );
+    const result = await getPackages(dir, { tools: [DenoTool] });
+    expect(result.packages.map((pkg) => pkg.packageJson.name)).toEqual([
+      "node-member",
+      "@test/jsr",
+    ]);
+  });
+
+  it("deduplicates identical entries and overlapping globs in Deno workspaces", async () => {
+    const dir = f.copy("deno-workspace");
+    writeFileSync(path.join(dir, "package.json"), "{}");
+    writeFileSync(
+      path.join(dir, "deno.json"),
+      JSON.stringify({
+        workspace: [
+          "packages/node",
+          "packages/node",
+          "packages/j*",
+          "packages/js*",
+        ],
+      })
+    );
+    const result = await getPackages(dir, { tools: [DenoTool] });
+    expect(result.packages.map((pkg) => pkg.packageJson.name)).toEqual([
+      "@test/jsr",
+      "node-member",
+    ]);
+  });
+
+  it("rejects invalid Deno workspace members", async () => {
+    const dir = f.copy("deno-workspace");
+    mkdirSync(path.join(dir, "empty"));
+    for (const workspace of [
+      ["empty"],
+      ["../outside"],
+      ["."],
+      ["**"],
+      ["packages/*", "packages/jsr"],
+      ["packages/jsr", "./packages/jsr"],
+      { members: [], exclude: [] },
+    ]) {
+      writeFileSync(path.join(dir, "deno.json"), JSON.stringify({ workspace }));
       await expect(async () =>
         getPackages(dir, { tools: [DenoTool] })
       ).rejects.toThrow(/workspace/i);

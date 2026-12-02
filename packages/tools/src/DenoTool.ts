@@ -2,7 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { parse, type ParseError } from "jsonc-parser";
-import { glob, globSync, isDynamicPattern } from "tinyglobby";
+import { glob, globSync } from "tinyglobby";
 import {
   InvalidMonorepoError,
   type Package,
@@ -14,7 +14,7 @@ const denoFiles = ["deno.json", "deno.jsonc"];
 type Manifest = Partial<PackageJSON> & {
   exports?: string | Record<string, string>;
   workspace?: string[] | { members: string[] };
-  workspaces?: string[];
+  workspaces?: string[] | { packages: string[] };
 };
 type File = { name: string; data: Manifest };
 
@@ -73,6 +73,9 @@ function members(deno: File | undefined): string[] | undefined {
   if (workspace === undefined) return undefined;
   const list = Array.isArray(workspace) ? workspace : workspace?.members;
   if (
+    (!Array.isArray(workspace) &&
+      workspace &&
+      Object.keys(workspace).some((key) => key !== "members")) ||
     !Array.isArray(list) ||
     !list.every((member) => typeof member === "string")
   ) {
@@ -90,7 +93,7 @@ function memberPatterns(
 ) {
   const paths: string[] = [];
   const patterns: string[] = [];
-  for (const entry of list) {
+  for (const entry of new Set(list)) {
     const member = entry.replace(/^!/, "");
     const relative = path.relative(rootDir, path.resolve(rootDir, member));
     if (
@@ -109,8 +112,10 @@ function memberPatterns(
         );
       continue;
     }
-    if (entry.startsWith("!") || isDynamicPattern(entry)) {
-      patterns.push(`${entry.replace(/\/$/, "")}/${manifest}`);
+    if (entry.startsWith("!") || /[*?]/.test(member)) {
+      // Deno supports * and ? but treats brackets, braces and parentheses literally.
+      const pattern = entry.replace(/[()[\]{}|]/g, "\\$&").replace(/\/$/, "");
+      patterns.push(`${pattern}/${manifest}`);
     } else {
       paths.push(relative);
     }
@@ -125,12 +130,13 @@ function workspacePatterns(
 ) {
   const list = members(deno);
   if (!list) throw new InvalidMonorepoError(`No Deno workspace in ${rootDir}`);
-  const npmMembers = Array.isArray(npm?.data.workspaces)
-    ? npm.data.workspaces
-    : [];
+  const workspaces = npm?.data.workspaces;
+  const npmMembers = Array.isArray(workspaces)
+    ? workspaces
+    : workspaces?.packages;
   return [
     memberPatterns(rootDir, list, "{deno.json,deno.jsonc,package.json}", true),
-    memberPatterns(rootDir, npmMembers, "package.json", false),
+    memberPatterns(rootDir, npmMembers ?? [], "package.json", false),
   ];
 }
 
@@ -142,8 +148,19 @@ function directories(rootDir: string, groups: Group[]) {
     const found = new Set(files.map((file) => path.dirname(file)));
     for (const dir of [...paths, ...found]) {
       const absolute = path.resolve(rootDir, dir);
-      if (absolute !== rootDir)
-        dirs.set(absolute, !deno || dirs.get(absolute) === true);
+      if (absolute === rootDir) {
+        if (deno)
+          throw new InvalidMonorepoError(
+            "A Deno workspace cannot include itself"
+          );
+        continue;
+      }
+      if (deno && dirs.has(absolute)) {
+        throw new InvalidMonorepoError(
+          `Duplicate Deno workspace member: ${dir}`
+        );
+      }
+      dirs.set(absolute, !deno || dirs.get(absolute) === true);
     }
   }
   return [...dirs.keys()]
@@ -158,6 +175,9 @@ function asPackage(
   npm: File | undefined,
   needsNpm = false
 ): Package | undefined {
+  if (!deno && !npm && !fs.statSync(dir, { throwIfNoEntry: false })) {
+    return undefined;
+  }
   if (needsNpm ? !npm : !deno && !npm) {
     throw new InvalidMonorepoError(`No workspace manifest in ${dir}`);
   }
@@ -176,6 +196,7 @@ function asPackage(
 const globOptions = {
   ignore: ["**/node_modules/**", "**/.git/**"],
   expandDirectories: false,
+  caseSensitiveMatch: false,
   followSymbolicLinks: false,
 };
 const isPackage = (pkg: Package | undefined): pkg is Package =>
