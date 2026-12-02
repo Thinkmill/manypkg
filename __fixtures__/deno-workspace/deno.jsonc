@@ -1,0 +1,4 @@
+{
+  // Deno accepts JSONC, including trailing commas.
+  "workspace": { "members": ["packages/*", "!packages/excluded", "./apps/web",] },
+}

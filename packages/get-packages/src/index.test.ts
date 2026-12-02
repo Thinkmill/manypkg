@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import fixturez from "fixturez";
 import path from "node:path";
+import { writeFileSync } from "node:fs";
+import { DenoTool } from "@manypkg/tools";
+import { DEFAULT_TOOLS } from "@manypkg/find-root";
 import { getPackages, getPackagesSync } from "./index.ts";
 
 const f = fixturez(__dirname);
@@ -8,6 +11,71 @@ const f = fixturez(__dirname);
 type GetPackages = typeof getPackages | typeof getPackagesSync;
 
 let runTests = (getPackages: GetPackages) => {
+  it("discovers named Deno and npm packages with the opt-in Deno tool", async () => {
+    const dir = f.copy("deno-workspace");
+    const result = await getPackages(path.join(dir, "packages", "node"), {
+      tools: [DenoTool],
+    });
+    expect(result.tool.type).toBe("deno");
+    expect(result.rootDir).toBe(dir);
+    expect(result.rootPackage).toBeUndefined();
+    expect(
+      result.packages.map((pkg) => [
+        pkg.packageJson.name,
+        path.relative(dir, pkg.manifestPath!),
+      ])
+    ).toEqual([
+      ["extra", path.join("npm", "extra", "package.json")],
+      ["@test/jsr", path.join("packages", "jsr", "deno.json")],
+      ["node-member", path.join("packages", "node", "package.json")],
+    ]);
+    expect(result.packages[1].packageJson).toHaveProperty(
+      "imports.std",
+      "jsr:@std/assert"
+    );
+    expect(result.packages[2].packageJson.dependencies).toEqual({
+      "yocto-queue": "^1.0.0",
+    });
+  });
+
+  it("prefers deno.json to deno.jsonc and reports the root package separately", async () => {
+    const dir = f.copy("deno-workspace");
+    writeFileSync(
+      path.join(dir, "deno.json"),
+      '{"name":"@test/root","version":"1.0.0","exports":"./mod.ts","workspace":["packages/jsr","!packages/jsr"]}'
+    );
+    writeFileSync(
+      path.join(dir, "packages/jsr/package.json"),
+      '{"name":"node-alias","version":"2.0.0"}'
+    );
+    const result = await getPackages(dir, {
+      tools: [DenoTool, ...DEFAULT_TOOLS],
+    });
+    expect(result.rootPackage?.packageJson.name).toBe("@test/root");
+    expect(result.rootPackage?.manifestPath).toBe(path.join(dir, "deno.json"));
+    expect(result.packages.map((pkg) => pkg.packageJson.name)).toEqual([
+      "extra",
+      "@test/jsr",
+      "node-member",
+    ]);
+    expect((await getPackages(path.join(dir, "packages/node"))).tool.type).toBe(
+      "root"
+    );
+  });
+
+  it("rejects missing literal members and paths outside the Deno workspace", async () => {
+    const dir = f.copy("deno-workspace");
+    for (const member of ["missing", "../outside", "."]) {
+      writeFileSync(
+        path.join(dir, "deno.json"),
+        JSON.stringify({ workspace: [member] })
+      );
+      await expect(async () =>
+        getPackages(dir, { tools: [DenoTool] })
+      ).rejects.toThrow(/workspace/i);
+    }
+  });
+
   it("should resolve workspaces for yarn", async () => {
     const dir = f.copy("yarn-workspace-base");
 
