@@ -25,6 +25,34 @@ describe("internal mismatch", () => {
     let errors = makeCheck.validate(dependsOnOne, ws, rootWorkspace, {});
     expect(errors.length).toEqual(0);
   });
+  it.each(["file:../pkg-1", "file:../pkg-1/", "link:../pkg-1"])(
+    "should allow %s pointing at the internal package",
+    (range) => {
+      let ws = getWS();
+      let dependsOnOne = getFakeWS("depends-on-one");
+      dependsOnOne.packageJson.dependencies = {
+        "pkg-1": range,
+      };
+      ws.set("depends-on-one", dependsOnOne);
+      let errors = makeCheck.validate(dependsOnOne, ws, rootWorkspace, {});
+      expect(errors.length).toEqual(0);
+    }
+  );
+  it("should error if a local path points somewhere other than the internal package", () => {
+    let ws = getWS();
+    let dependsOnOne = getFakeWS("depends-on-one");
+    dependsOnOne.packageJson.dependencies = {
+      "pkg-1": "file:../../vendor/pkg-1",
+    };
+    ws.set("depends-on-one", dependsOnOne);
+    let errors = makeCheck.validate(dependsOnOne, ws, rootWorkspace, {});
+    expect(errors).toMatchObject([
+      {
+        type: "INTERNAL_MISMATCH",
+        dependencyRange: "file:../../vendor/pkg-1",
+      },
+    ]);
+  });
   it("should error if internal version is not compatible", () => {
     let ws = getWS();
     let dependsOnOne = getFakeWS("depends-on-one");
