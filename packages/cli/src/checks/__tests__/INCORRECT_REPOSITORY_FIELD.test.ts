@@ -87,6 +87,25 @@ describe("incorrect repository field", () => {
         "https://github.com/Thinkmill/manypkg"
       );
     });
+    it("should do nothing for git@github.com SSH repository format", () => {
+      let ws = getWS();
+      let rootWorkspace = getRootWS();
+      let defaultBranch = `b${getFakeString(5)}`;
+
+      (rootWorkspace.packageJson as any).repository =
+        "git@github.com:Thinkmill/manypkg.git";
+
+      let childWithRepo = getFakeWS("ssh-repository-field");
+      (childWithRepo.packageJson as any).repository =
+        "git@github.com:Thinkmill/manypkg.git";
+      let childWithoutRepo = getFakeWS("no-repository-field");
+
+      for (let workspace of [rootWorkspace, childWithRepo, childWithoutRepo]) {
+        expect(
+          check.validate(workspace, ws, rootWorkspace, { defaultBranch })
+        ).toEqual([]);
+      }
+    });
   });
 
   describe("azure devops", () => {

@@ -21,6 +21,7 @@ export default makeCheck<ErrorType>({
       let result = parseGithubUrl(rootRepositoryField);
       if (
         result !== null &&
+        result.protocol !== null &&
         (result.host === "github.com" || result.host === "dev.azure.com")
       ) {
         let baseRepositoryUrl = "";
