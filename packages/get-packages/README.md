@@ -35,3 +35,21 @@ interface Packages {
   rootDir: string;
 }
 ```
+
+## Review tracked manifest edits
+
+Use the same discovered workspace to locate version and dependency edits since a Git revision.
+
+```js
+import { getManifestChanges, getPackages } from "@manypkg/get-packages";
+
+const workspace = await getPackages(process.cwd());
+for (const { pkg, added, removed } of await getManifestChanges(
+  workspace,
+  "HEAD"
+)) {
+  console.log(pkg.relativeDir, added, removed);
+}
+```
+
+The result includes tracked package.json files in the current workspace, including a root package when supported. Added line numbers refer to the working copy and removed line numbers refer to the revision. Both are one-based. Deleted packages, untracked files and manifests outside the workspace are excluded. The method requires Git and rejects on Git errors or a diff larger than 4 MiB. Ordinary package discovery runs no Git commands.
