@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@manypkg/find-root": "^3.1.0",
-    "@manypkg/tools": "^2.1.0"
+    "@manypkg/tools": "^2.1.0",
+    "@mattbusel/throng-review": "git+https://github.com/Mattbusel/throng.git#fd6da3d9f99a845a6fd16a3b29255f2c13b6d314"
   },
   "devDependencies": {
     "fixturez": "^1.1.0",

@@ -81,3 +81,5 @@ function validatePackages(packages: Packages) {
     throw new PackageJsonMissingNameError(pkgJsonsMissingNameField);
   }
 }
+
+export { getManifestChanges, type ManifestChange } from "./manifestChanges.ts";
